@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Gravity Draw | VIT-Stellar Web &amp; Tech Round 1 (Task 3)</title>
+<style>
+:root{--bg:#070b1a;--ink:#e8ecf8;--gold:#ffd86b}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;background:var(--bg);color:var(--ink);font-family:Georgia,serif;display:flex;flex-direction:column;align-items:center;padding:12px;gap:10px}
+h1{margin:0;font-size:1.4rem}
+canvas{width:min(100%,900px);height:auto;aspect-ratio:3/2;border:1px solid #26305a;border-radius:6px;touch-action:none;cursor:crosshair}
+.bar{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
+button{font:inherit;padding:10px 16px;background:#141c3a;color:var(--ink);border:1px solid #3a4a8a;border-radius:8px;cursor:pointer}
+button:focus-visible{outline:3px solid var(--gold)}
+p{margin:0;max-width:900px;font-size:.9rem;color:#aab3d6;text-align:center;line-height:1.5}
+</style>
+</head>
+<body>
+<h1>Gravity Draw</h1>
+<canvas id="g" width="900" height="600" aria-label="Gravity Draw game canvas"></canvas>
+<div class="bar">
+  <button id="mn">Level select (M)</button>
+  <button id="rt">Retry level (R)</button>
+  <button id="sd" aria-pressed="true">Sound: on</button>
+</div>
+<p>Drag back from the launch pad and release to fire your rocket. Bend its path around dark gravity wells to light every star and draw the constellation. Lit stars stay lit between launches. Everything is drawn in code; no outside assets or libraries.</p>
+<script>
+const W=900,H=600,CORE=14,LIT=22,SOFT=400,LX=70,LY=300;
+// Constellation shapes are simplified, not astronomically exact. Add your own by appending a row:
+// [name, fun fact, [x,y, x,y, ...]] with coordinates from 0 to 1. Then run tools/verify-levels.js --find
+const C=[
+['Crux','Points toward the south celestial pole.',[.5,0,.75,.5,.5,1,.25,.55]],
+['Triangulum','Named for its simple triangle shape.',[.1,.85,.5,.1,.9,.55]],
+['Aries','Its brightest star is Hamal.',[.1,.8,.4,.5,.7,.35,.95,.1]],
+['Corona Borealis','A small arc, the Northern Crown.',[.05,.7,.25,.35,.5,.2,.75,.35,.95,.7]],
+['Libra','The only zodiac sign that is an object.',[.5,.05,.15,.5,.5,.9,.85,.5]],
+['Lyra','Home of Vega, one of the brightest stars.',[.5,.05,.3,.45,.7,.5,.35,.95,.75,.95]],
+['Delphinus','The dolphin is easy to spot in summer.',[.5,.1,.8,.35,.5,.6,.2,.35,.6,.95]],
+['Cassiopeia','Its W shape helps you find Polaris.',[0,.2,.25,.8,.5,.35,.75,.85,1,.15]],
+['Cygnus','Also called the Northern Cross.',[.5,0,.5,.45,.5,1,.85,.4,.15,.4]],
+['Aquila','Holds Altair, a fast-spinning star.',[.5,.1,.5,.45,.15,.55,.85,.6,.5,.95]],
+['Bootes','Contains bright orange Arcturus.',[.5,.95,.3,.5,.5,.05,.8,.3,.65,.55]],
+['Gemini','Twin stars Castor and Pollux.',[.2,.05,.25,.4,.3,.95,.75,.9,.7,.4,.75,.05]],
+['Pegasus','Its Great Square is a seasonal landmark.',[.05,.95,.25,.75,.2,.2,.8,.15,.85,.7]],
+['Andromeda','Points to the Andromeda Galaxy.',[.05,.6,.3,.5,.55,.45,.8,.3,.95,.1]],
+['Perseus','Home of the Perseid meteor shower.',[.75,.05,.6,.3,.5,.55,.35,.8,.15,.95]],
+['Taurus','Contains the Pleiades star cluster.',[.95,.1,.6,.45,.2,.55,.05,.9]],
+['Leo','Source of the Leonid meteors.',[.1,.7,.3,.55,.5,.7,.7,.5,.9,.2,.7,.1,.5,.25]],
+['Canis Major','Contains Sirius, the brightest night star.',[.5,.05,.45,.35,.5,.55,.2,.7,.8,.75,.5,.95]],
+['Hercules','Its Keystone holds a famous star cluster.',[.3,.3,.7,.25,.75,.65,.3,.7,.1,.95,.95,.1]],
+['Virgo','The second largest constellation.',[.1,.2,.35,.4,.55,.5,.75,.7,.95,.9,.6,.3]],
+['Capricornus','One of the oldest named constellations.',[.05,.2,.5,.15,.95,.3,.7,.8,.3,.8]],
+['Sagittarius','Points toward the Milky Way centre.',[.3,.2,.6,.15,.75,.5,.55,.85,.25,.8,.1,.5]],
+['Ursa Minor','Its tail star is Polaris, the North Star.',[.9,.95,.75,.7,.62,.5,.5,.2,.15,.1,.1,.4,.4,.5]],
+['Ursa Major','Contains the Big Dipper asterism.',[.97,.1,.78,.28,.6,.45,.55,.8,.1,.8,.05,.5]],
+['Draco','The dragon winds around the north pole.',[.1,.1,.35,.2,.3,.45,.55,.5,.7,.75,.9,.6,.95,.9]],
+['Orion','Its belt of three stars is unmistakable.',[.2,.1,.4,.5,.25,.95,.75,.9,.6,.5,.8,.1]],
+['Scorpius','Red giant Antares marks its heart.',[.9,.05,.75,.2,.6,.4,.5,.6,.35,.75,.2,.95,.05,.8]]
+];
+const SEED=[0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,1,0,0,0,0,0,0,0,0,0],SHOTS=[4,4,4,5,5,5,4,4,5,5,5,5,5,4,4,4,5,4,5,4,4,4,4,4,5,5,5];
+//SIM-START
+function rng(s){return()=>{s|=0;s=s+0x6D2B79F5|0;let t=Math.imul(s^s>>>15,1|s);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+// Builds level i from its constellation shape; gravity wells are placed from a fixed seed.
+function build(i,seed){
+  const [name,fact,p]=C[i],stars=[];
+  for(let k=0;k<p.length;k+=2)stars.push([Math.round(220+p[k]*640),Math.round(70+p[k+1]*460)]);
+  const r=rng(seed*131+i*977+5),n=1+Math.floor(i/7),wells=[];
+  for(let t=0;wells.length<n&&t<500;t++){
+    const w=[Math.round(190+r()*680),Math.round(50+r()*500),Math.round(2200+r()*1100)];
+    if(stars.every(s=>Math.hypot(s[0]-w[0],s[1]-w[1])>80)&&wells.every(o=>Math.hypot(o[0]-w[0],o[1]-w[1])>120)&&Math.hypot(w[0]-LX,w[1]-LY)>130)wells.push(w);
+  }
+  return {name,fact,L:[LX,LY],stars,wells};
+}
+function simulate(lv,vx,vy){
+  const p={x:lv.L[0],y:lv.L[1],vx,vy},lit=[],path=[];
+  for(let i=0;i<700;i++){
+    for(const w of lv.wells){
+      const dx=w[0]-p.x,dy=w[1]-p.y,d2=dx*dx+dy*dy,d=Math.sqrt(d2)||1,a=w[2]/(d2+SOFT);
+      p.vx+=a*dx/d;p.vy+=a*dy/d;
+    }
+    p.x+=p.vx;p.y+=p.vy;path.push([p.x,p.y]);
+    lv.stars.forEach((s,k)=>{if(Math.hypot(p.x-s[0],p.y-s[1])<LIT&&!lit.includes(k))lit.push(k)});
+    if(lv.wells.some(w=>Math.hypot(p.x-w[0],p.y-w[1])<CORE))break;
+    if(p.x<-60||p.x>W+60||p.y<-60||p.y>H+60)break;
+  }
+  return {lit,path};
+}
+//SIM-END
+const LV=C.map((_,i)=>({...build(i,SEED[i]||0),shots:SHOTS[i]||4}));
+const c=document.getElementById('g'),x=c.getContext('2d');
+const bg=Array.from({length:120},()=>[Math.random()*W,Math.random()*H,Math.random()*1.4+.3,Math.random()*6]);
+let S='start',li=0,lv,lit,shots,drag=null,fly=null,trail=[],tick=0,msg='',snd=true,AC;
+let SV={sc:[],st:[]};try{SV=JSON.parse(localStorage.getItem('gd2'))||SV}catch(e){}
+const save=()=>{try{localStorage.setItem('gd2',JSON.stringify(SV))}catch(e){}};
+const unlocked=i=>i===0||(SV.st[i-1]||0)>0;
+const total=()=>SV.sc.reduce((a,b)=>a+(b||0),0);
+const starsTotal=()=>SV.st.reduce((a,b)=>a+(b||0),0);
+function beep(f,d,t,v){
+  if(!snd)return;
+  try{AC=AC||new AudioContext();const o=AC.createOscillator(),g=AC.createGain(),n=AC.currentTime;
+    o.type=t||'sine';o.frequency.value=f;g.gain.setValueAtTime(v||.07,n);g.gain.exponentialRampToValueAtTime(.001,n+d);
+    o.connect(g);g.connect(AC.destination);o.start();o.stop(n+d)}catch(e){}
+}
+function load(i){li=i;lv=LV[i];lit=new Set();shots=lv.shots;fly=null;trail=[];drag=null;S='aim';msg=''}
+function menu(){S='menu';drag=null;fly=null}
+function vec(m){ // pull back from the pad; length is capped so power is limited
+  const dx=lv.L[0]-m[0],dy=lv.L[1]-m[1],l=Math.hypot(dx,dy)||1,k=Math.min(l,100)/l;
+  return [dx*k*.1,dy*k*.1];
+}
+function mouse(e){const r=c.getBoundingClientRect();return [(e.clientX-r.left)*W/r.width,(e.clientY-r.top)*H/r.height]}
+const tile=i=>[23+(i%7)*124,110+Math.floor(i/7)*112];
+function advance(){
+  if(S==='start')menu();
+  else if(S==='won')li+1<LV.length?load(li+1):menu();
+  else if(S==='lost')load(li);
+}
+c.addEventListener('pointerdown',e=>{
+  const m=mouse(e);
+  if(S==='menu'){LV.forEach((_,i)=>{const [tx,ty]=tile(i);if(unlocked(i)&&m[0]>tx&&m[0]<tx+110&&m[1]>ty&&m[1]<ty+98)load(i)})}
+  else if(S==='aim'){drag=m;c.setPointerCapture(e.pointerId)}
+  else advance();
+});
+c.addEventListener('pointermove',e=>{if(drag)drag=mouse(e)});
+c.addEventListener('pointerup',()=>{
+  if(S==='aim'&&drag){
+    const v=vec(drag);drag=null;
+    if(Math.hypot(v[0],v[1])<.6)return; // a tiny pull cancels the launch
+    shots--;fly={res:simulate(lv,v[0],v[1]),i:0};trail=[];S='fly';beep(160,.4,'sawtooth',.05);
+  }
+});
+addEventListener('keydown',e=>{
+  const k=e.key.toLowerCase();
+  if(k==='r'&&S!=='start'&&S!=='menu')load(li);
+  else if(k==='m'&&S!=='start'&&S!=='fly')menu();
+  else if(k==='enter'||k===' '){e.preventDefault();if(S==='won'||S==='lost'||S==='start')advance()}
+});
+document.getElementById('rt').onclick=()=>{if(S!=='start'&&S!=='menu')load(li)};
+document.getElementById('mn').onclick=()=>{if(S!=='start'&&S!=='fly')menu()};
+document.getElementById('sd').onclick=e=>{snd=!snd;e.target.textContent='Sound: '+(snd?'on':'off');e.target.setAttribute('aria-pressed',snd)};
+
+function update(){
+  tick++;
+  if(S!=='fly')return;
+  for(let k=0;k<3&&fly.i<fly.res.path.length;k++){
+    const p=fly.res.path[fly.i++];trail.push(p);
+    lv.stars.forEach((s,j)=>{if(!lit.has(j)&&Math.hypot(p[0]-s[0],p[1]-s[1])<LIT){lit.add(j);beep(440+lit.size*90,.2)}});
+  }
+  if(fly.i>=fly.res.path.length){
+    fly=null;
+    if(lit.size===lv.stars.length){
+      const rt=shots>=2?3:shots>=1?2:1,sc=100+shots*50;
+      SV.sc[li]=Math.max(SV.sc[li]||0,sc);SV.st[li]=Math.max(SV.st[li]||0,rt);save();
+      msg=rt;S='won';[523,659,784,1047].forEach((f,j)=>setTimeout(()=>beep(f,.25),j*110));
+    }else if(shots<=0){msg='Out of rockets. '+lit.size+'/'+lv.stars.length+' stars lit.';S='lost';beep(110,.5,'square',.05)}
+    else S='aim';
+  }
+}
+function T(s,px,py,sz,col,al){x.font=sz+'px Georgia,serif';x.fillStyle=col||'#e8ecf8';x.textAlign=al||'left';x.fillText(s,px,py)}
+function rocket(px,py,a,fl,s){
+  x.save();x.translate(px,py);x.rotate(a);x.scale(s,s);
+  if(fl){x.fillStyle='#ffb347';x.beginPath();x.moveTo(-9,-3);x.lineTo(-18-Math.random()*6,0);x.lineTo(-9,3);x.fill()}
+  x.fillStyle='#ff5a6e';x.beginPath();x.moveTo(-8,-5);x.lineTo(-13,-10);x.lineTo(-4,-5);x.moveTo(-8,5);x.lineTo(-13,10);x.lineTo(-4,5);x.fill();
+  x.fillStyle='#e8ecf8';x.beginPath();x.moveTo(14,0);x.quadraticCurveTo(6,-6,-9,-4);x.lineTo(-9,4);x.quadraticCurveTo(6,6,14,0);x.fill();
+  x.fillStyle='#7fd8ff';x.beginPath();x.arc(1,0,2.5,0,6.28);x.fill();x.restore();
+}
+const stars3=n=>'★'.repeat(n)+'☆'.repeat(3-n);
+function panel(h,lines,foot,col){
+  x.fillStyle='rgba(5,8,20,.92)';x.fillRect(150,120,600,360);x.strokeStyle='#3a4a8a';x.lineWidth=1;x.strokeRect(150,120,600,360);
+  T(h,W/2,190,36,col||'#ffd86b','center');
+  lines.forEach((s,i)=>T(s,W/2,245+i*34,16,'#e8ecf8','center'));
+  T(foot,W/2,440,18,'#7fd8ff','center');
+}
+function drawMenu(){
+  T('Choose a constellation',W/2,50,30,'#ffd86b','center');
+  T('Score '+total()+'   Stars '+starsTotal()+'/'+LV.length*3,W/2,80,15,'#aab3d6','center');
+  LV.forEach((l,i)=>{
+    const [tx,ty]=tile(i),u=unlocked(i);
+    x.fillStyle=u?'#141c3a':'#0c1022';x.fillRect(tx,ty,110,98);x.strokeStyle=u?'#3a4a8a':'#1c2444';x.strokeRect(tx,ty,110,98);
+    T((i+1)+'',tx+8,ty+20,13,'#aab3d6');
+    T(u?l.name:'Locked',tx+55,ty+50,13,u?'#e8ecf8':'#4a5280','center');
+    if(u)T(stars3(SV.st[i]||0),tx+55,ty+80,18,'#ffd86b','center');
+  });
+  T('Clear a constellation to unlock the next. Press M anytime to return here.',W/2,H-18,14,'#aab3d6','center');
+}
+function draw(){
+  x.fillStyle='#050814';x.fillRect(0,0,W,H);
+  for(const s of bg){x.globalAlpha=.35+.35*Math.sin(tick/40+s[3]);x.fillStyle='#fff';x.fillRect(s[0],s[1],s[2],s[2])}
+  x.globalAlpha=1;
+  if(S==='start'){
+    rocket(W/2,100,-Math.PI/2,true,3);
+    return panel('GRAVITY DRAW',['Light every star to draw the constellation.','Drag back from the launch pad and release to fire a rocket.','Dark wells bend its path. Use them as slingshots.','Lit stars stay lit, so each rocket can finish the last one\'s work.','27 constellations. Fewer rockets used means more stars.'],'Click or press Enter to begin');
+  }
+  if(S==='menu')return drawMenu();
+  lv.wells.forEach(w=>{
+    for(let r=60;r>0;r-=15){x.beginPath();x.arc(w[0],w[1],r+Math.sin(tick/30)*2,0,6.28);x.strokeStyle='rgba(120,100,255,'+(.4-r/220)+')';x.lineWidth=2;x.stroke()}
+    x.beginPath();x.arc(w[0],w[1],CORE,0,6.28);x.fillStyle='#000';x.fill();x.strokeStyle='#7a6bff';x.stroke();
+  });
+  x.strokeStyle='#ffd86b';x.lineWidth=2;
+  for(let k=0;k<lv.stars.length-1;k++)if(lit.has(k)&&lit.has(k+1)){x.beginPath();x.moveTo(...lv.stars[k]);x.lineTo(...lv.stars[k+1]);x.stroke()}
+  lv.stars.forEach((s,k)=>{
+    const on=lit.has(k);x.beginPath();x.arc(s[0],s[1],on?8:5+Math.sin(tick/15+k),0,6.28);
+    x.fillStyle=on?'#ffd86b':'#8d96c4';x.fill();
+    if(!on){x.strokeStyle='#3a4a8a';x.lineWidth=1;x.beginPath();x.arc(s[0],s[1],LIT,0,6.28);x.stroke()}
+  });
+  // launch pad and aiming rocket
+  x.fillStyle='#3a4a8a';x.fillRect(lv.L[0]-16,lv.L[1]+14,32,4);
+  let aim=0;
+  if(drag&&S==='aim'){
+    const v=vec(drag),r=simulate(lv,v[0],v[1]);aim=Math.atan2(v[1],v[0]);
+    x.fillStyle='rgba(127,216,255,.6)'; // preview shows only the first stretch of the path
+    r.path.slice(0,60).forEach((p,i)=>{if(i%4===0)x.fillRect(p[0]-1.5,p[1]-1.5,3,3)});
+  }
+  if(S==='aim')rocket(lv.L[0],lv.L[1],aim,false,1.3);
+  if(trail.length){
+    x.strokeStyle='rgba(255,255,255,.6)';x.lineWidth=2;x.beginPath();x.moveTo(...trail[0]);trail.forEach(p=>x.lineTo(...p));x.stroke();
+    const e=trail[trail.length-1],q=trail[Math.max(0,trail.length-2)];
+    if(S==='fly')rocket(e[0],e[1],Math.atan2(e[1]-q[1],e[0]-q[0]),true,1.1);
+  }
+  T((li+1)+'/'+LV.length+'  '+lv.name,16,28,20);
+  T('Stars lit '+lit.size+'/'+lv.stars.length,16,52,14,'#aab3d6');
+  T('Total score '+total(),W-16,28,18,'#ffd86b','right');
+  for(let k=0;k<shots;k++)rocket(W-24-k*30,56,-Math.PI/2,false,.9);
+  if(S==='aim'&&!drag&&lit.size===0&&shots===lv.shots)T('Drag back from the rocket, then release',W/2,H-24,16,'#aab3d6','center');
+  if(S==='won')panel('LEVEL CLEAR',[stars3(msg),'+'+(100+shots*50)+' points',lv.fact],li+1<LV.length?'Click or press Enter for the next level':'Click or Enter for level select');
+  if(S==='lost')panel('TRY AGAIN',[msg,'Tip: lit stars reset on retry. Try a different angle or power.'],'Click or press Enter to retry','#ff5a6e');
+}
+(function loop(){update();draw();requestAnimationFrame(loop)})();
+</script>
+</body>
+</html>
