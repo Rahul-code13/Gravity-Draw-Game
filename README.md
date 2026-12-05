@@ -37,8 +37,8 @@ Gravity Draw is a browser game inspired by two VIT-Stellar events: **Celestial D
 You only need a modern web browser.
 
 ```
-git clone https://github.com/YOUR-USERNAME/YOUR-REPO-NAME.git
-cd YOUR-REPO-NAME
+git clone https://github.com/Rahul-code13/Gravity-Draw-Game.git
+cd Gravity-Draw-Game
 ```
 
 Then open `index.html` in your browser by double-clicking it. No install or build step is needed.
