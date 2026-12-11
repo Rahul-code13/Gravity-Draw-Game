@@ -1,10 +1,6 @@
 # Gravity Draw
 
-**Applicant:** RAHULKUMAR S (Reg. No. 26BCE2553)
-
-**Round:** VIT-Stellar Web & Tech Junior Core, Round 1
-
-**Task:** Task 3, Build an event-themed game
+**Applicant:** RAHULKUMAR S
 
 ## Project summary
 
